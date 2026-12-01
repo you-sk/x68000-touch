@@ -1,0 +1,97 @@
+{
+  "Makefile.libretro": {
+    "before": "55359579c5679e8c1457061af9cc099779451e6d76840597ed2af860b645d591",
+    "after": "23cb501c03d51d5335990438fc8e79ef4c40345b95a36c3f3433057a81b82cb9",
+    "edits": [
+      [
+        109,
+        110,
+        "\tFLAGS += -DIOS\n"
+      ]
+    ]
+  },
+  "libretro.c": {
+    "before": "a067e72f15623970f6599fd9795565ba10c77a692eb460493bd192ee2253c12b",
+    "after": "fbe8b1cb4dc0640e6550a4805011428f55fcb704a451dbe4d3ad538172211e32",
+    "edits": [
+      [
+        3004,
+        3004,
+        "#ifdef IOS\n#include <pthread.h>\n/* UIKit delivers relative movement; the core consumes it once per frame.\n * Latch short presses so a down/up pair between polls still clicks. */\nstatic pthread_mutex_t ios_mouse_lock = PTHREAD_MUTEX_INITIALIZER;\nstatic int ios_mouse_dx, ios_mouse_dy;\nstatic unsigned ios_mouse_buttons, ios_mouse_pressed;\n\nRETRO_API void retro_px68k_trackpad(int dx, int dy, unsigned buttons, bool reset)\n{\n   pthread_mutex_lock(&ios_mouse_lock);\n   if (reset)\n   {\n      ios_mouse_dx = ios_mouse_dy = 0;\n      ios_mouse_pressed = ios_mouse_buttons = 0;\n   }\n   else\n   {\n      ios_mouse_dx += dx;\n      ios_mouse_dy += dy;\n      ios_mouse_pressed |= buttons & ~ios_mouse_buttons;\n      ios_mouse_buttons = buttons;\n   }\n   pthread_mutex_unlock(&ios_mouse_lock);\n}\n\nstatic unsigned ios_poll_mouse(int *dx, int *dy)\n{\n   pthread_mutex_lock(&ios_mouse_lock);\n   *dx += ios_mouse_dx;\n   *dy += ios_mouse_dy;\n   unsigned buttons = ios_mouse_pressed | ios_mouse_buttons;\n   ios_mouse_dx = ios_mouse_dy = 0;\n   ios_mouse_pressed = 0;\n   pthread_mutex_unlock(&ios_mouse_lock);\n   return buttons;\n}\n\nstatic pthread_mutex_t ios_drive_lock = PTHREAD_MUTEX_INITIALIZER;\nstatic struct {\n   char request[sizeof(Config.FDDImage[0])];\n   char mounted[sizeof(Config.FDDImage[0])];\n   int status; /* 1 queued, 0 current, -1 rejected */\n} ios_drives[2];\n\nRETRO_API bool retro_px68k_mount(unsigned drive, const char *path)\n{\n   if (drive >= 2 || !path || !*path || strlen(path) >= sizeof(ios_drives[0].request))\n      return false;\n   pthread_mutex_lock(&ios_drive_lock);\n   strcpy(ios_drives[drive].request, path);\n   ios_drives[drive].status = 1;\n   pthread_mutex_unlock(&ios_drive_lock);\n   return true;\n}\n\nRETRO_API int retro_px68k_drive_status(unsigned drive, char *out, size_t capacity)\n{\n   if (drive >= 2 || !out || !capacity) return -1;\n   pthread_mutex_lock(&ios_drive_lock);\n   snprintf(out, capacity, \"%s\", ios_drives[drive].mounted);\n   int status = ios_drives[drive].status;\n   pthread_mutex_unlock(&ios_drive_lock);\n   return status;\n}\n\nstatic void ios_poll_drives(void)\n{\n   pthread_mutex_lock(&ios_drive_lock);\n   for (unsigned drive = 0; drive < 2; drive++)\n   {\n      if (ios_drives[drive].status == 1)\n      {\n         char *path = ios_drives[drive].request;\n         char *previous = Config.FDDImage[drive];\n         bool ok = strcmp(path, Config.FDDImage[1-drive]) &&\n               FDD_SetFD(drive, path, 0);\n         if (ok) strcpy(previous, path);\n         else if (strcmp(path, Config.FDDImage[1-drive]) && *previous &&\n                  !FDD_SetFD(drive, previous, 0)) previous[0] = 0;\n         disk.inserted[drive] = *previous != 0;\n         ios_drives[drive].status = ok ? 0 : -1;\n      }\n      if (strcmp(ios_drives[drive].mounted, Config.FDDImage[drive]))\n         strcpy(ios_drives[drive].mounted, Config.FDDImage[drive]);\n   }\n   pthread_mutex_unlock(&ios_drive_lock);\n}\n\n/* UIKit produces text and physical key events on the main thread. */\nstatic uint16_t ios_key_queue[256];\nstatic unsigned ios_key_write, ios_key_read;\n\nstatic void ios_enqueue_key(uint16_t event)\n{\n   unsigned write = __atomic_load_n(&ios_key_write, __ATOMIC_RELAXED);\n   unsigned next = (write + 1) % (sizeof(ios_key_queue) / sizeof(ios_key_queue[0]));\n   if (next == __atomic_load_n(&ios_key_read, __ATOMIC_ACQUIRE))\n      return;\n   ios_key_queue[write] = event;\n   __atomic_store_n(&ios_key_write, next, __ATOMIC_RELEASE);\n}\n\nRETRO_API void retro_px68k_type_ascii(unsigned char c)\n{\n   ios_enqueue_key(c);\n}\n\nRETRO_API void retro_px68k_key_event(unsigned char code, bool down)\n{\n   if (code && code < 128)\n      ios_enqueue_key((down ? 0x100 : 0x200) | code);\n}\n\nstatic void ios_poll_text(void)\n{\n   static const char plain[] = \"\\0331234567890-^\\\\\\b\\tqwertyuiop@[\\rasdfghjkl;:]zxcvbnm,./\";\n   static const char upper[] = \" !\\\"#$%&'() =~|  QWERTYUIOP`{ ASDFGHJKL+*}ZXCVBNM<>?\";\n   unsigned read = __atomic_load_n(&ios_key_read, __ATOMIC_RELAXED);\n   if (read == __atomic_load_n(&ios_key_write, __ATOMIC_ACQUIRE))\n      return;\n   uint16_t c = ios_key_queue[read];\n   __atomic_store_n(&ios_key_read, (read + 1) % (sizeof(ios_key_queue) / sizeof(ios_key_queue[0])), __ATOMIC_RELEASE);\n   if (c & 0x300)\n   {\n      send_keycode(c & 0x7f, (c & 0x100) ? P6K_DOWN : P6K_UP);\n      return;\n   }\n   if (!c)\n      return;\n   const char *key = strchr(plain, c);\n   bool shift = false;\n   unsigned code;\n   if (c == ' ' || c == '_')\n   {\n      code = c == ' ' ? 0x35 : 0x34;\n      shift = c == '_';\n   }\n   else if (key)\n      code = 1 + (unsigned)(key - plain);\n   else\n   {\n      key = strchr(upper, c);\n      if (!key)\n         return;\n      code = 1 + (unsigned)(key - upper);\n      shift = true;\n   }\n   if (shift) send_keycode(0x70, P6K_DOWN);\n   send_keycode(code, P6K_DOWN);\n   send_keycode(code, P6K_UP);\n   if (shift) send_keycode(0x70, P6K_UP);\n}\n#endif\n\n"
+      ],
+      [
+        3101,
+        3101,
+        "#ifdef IOS\n   pthread_mutex_lock(&ios_drive_lock);\n   retro_px68k_trackpad(0, 0, 0, true);\n   memset(ios_drives, 0, sizeof(ios_drives));\n   pthread_mutex_unlock(&ios_drive_lock);\n#endif\n"
+      ],
+      [
+        3634,
+        3634,
+        "#ifdef IOS\n   ios_poll_drives();\n   if (menu_mode == menu_out)\n      ios_poll_text();\n#endif\n"
+      ],
+      [
+        3655,
+        3655,
+        "#ifdef IOS\n   unsigned trackpad_buttons = ios_poll_mouse(&mouse_x, &mouse_y);\n#endif\n"
+      ],
+      [
+        3671,
+        3671,
+        "#ifdef IOS\n      mouse_l |= (trackpad_buttons & 1) != 0;\n      mouse_r |= (trackpad_buttons & 2) != 0;\n#endif\n"
+      ]
+    ]
+  },
+  "libretro/joystick.c": {
+    "before": "8022a8cbfb30639f1d122445aa6aecfdeaedef8e07078179d5a86b653f4d8db7",
+    "after": "5a3a9426a319540d21a7b1dababc09f93239477f0881f5782390dbf770b2f6a3",
+    "edits": [
+      [
+        761,
+        761,
+        "#ifdef IOS\nstatic uint16_t ios_joypad;\nRETRO_API void retro_px68k_joypad(uint16_t buttons)\n{\n   __atomic_store_n(&ios_joypad, buttons, __ATOMIC_RELEASE);\n}\n#endif\n\n"
+      ],
+      [
+        784,
+        784,
+        "#ifdef IOS\n   if (port == 0)\n      res |= __atomic_load_n(&ios_joypad, __ATOMIC_ACQUIRE);\n#endif\n"
+      ]
+    ]
+  },
+  "x68k/fdd.c": {
+    "before": "874e96cc489846ce943a4bc6694263536ee63b1b98fe86b86eaf0fa5782f2231",
+    "after": "7e682a07d1044b17861e28624bed376327f87e2c025aaba9adab3597cd9bc5fa",
+    "edits": [
+      [
+        231,
+        232,
+        "int FDD_SetFD(int drive, char* filename, int readonly)\n"
+      ],
+      [
+        234,
+        235,
+        "\tif ( (drive<0)||(drive>3) ) return 0;\n"
+      ],
+      [
+        236,
+        237,
+        "\tif ( (drive<0)||(drive>3) ) return 0;\n"
+      ],
+      [
+        254,
+        254,
+        "\treturn fdd.Types[drive] != FD_Non;\n"
+      ]
+    ]
+  },
+  "x68k/fdd.h": {
+    "before": "0180c69b1872b2163aa1c6d224230e47e3a3fc20112ba3d9c6270dc58a45377b",
+    "after": "0225b696fe9a7f4b28f8e7d21ca005eb798004374ac35d4abc5fb8bb20921ed3",
+    "edits": [
+      [
+        22,
+        23,
+        "int FDD_SetFD(int drive, char* filename, int readonly);\n"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/prepare.py
+!/deploy.sh
+!/changes/
+!/changes/RetroArch.json
+!/changes/px68k-libretro.json
+!/changes/X68Devices.inc
+!/licenses/
+!/licenses/GPL-2.0.txt
+!/licenses/GPL-3.0.txt

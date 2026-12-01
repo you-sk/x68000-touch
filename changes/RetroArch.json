@@ -1,0 +1,101 @@
+{
+  "pkg/apple/iOS/Info.plist": {
+    "before": "1fe991662f24bfbbec83ebbeb7c71150b43a57a85f3003179ce66cf25007ab50",
+    "after": "f8951b51ed007412e76cd08307193bdd2c6feca45db38e1a8a0c66178f8eb1e5",
+    "edits": [
+      [
+        13,
+        14,
+        "\t<string>X68000 Dev</string>\n"
+      ],
+      [
+        147,
+        150,
+        ""
+      ],
+      [
+        154,
+        157,
+        ""
+      ]
+    ]
+  },
+  "ui/drivers/cocoa/cocoa_common.h": {
+    "before": "84a79de59d3f8d9b798db0f247597582814fa9a6c00a26ecbe27c2851b74fa46",
+    "after": "58b2fa2a688f772c13a1d3aa869e8320198dd991c72b4dec2c4adf779c14926e",
+    "edits": [
+      [
+        83,
+        83,
+        "- (CGRect)x68000DisplayFrame;\r\n"
+      ]
+    ]
+  },
+  "ui/drivers/cocoa/cocoa_common.m": {
+    "before": "80bda66c2f6460e201c8aca14016a68f57d6e31cee2a269fcf4c2fab759fe481",
+    "after": "e53a0f6295897042ee2cc6cdab8b6b4d421376e14e0774668b1065a584f70dd1",
+    "edits": [
+      [
+        53,
+        53,
+        "#include <dlfcn.h>\n"
+      ],
+      [
+        132,
+        132,
+        "#if TARGET_OS_IOS\nstatic void *x68000LoadedCore(void)\n{\n    NSString *path = [[[NSBundle mainBundle] privateFrameworksPath]\n        stringByAppendingPathComponent:@\"px68k.libretro.framework/px68k.libretro\"];\n    return dlopen(path.fileSystemRepresentation, RTLD_NOLOAD | RTLD_LAZY);\n}\n\n#include \"X68Devices.inc\"\n\n/* Reflow the actual PX68k layout into two independently scaled banks. */\ntypedef struct { int x, y, w, h; const char *label; unsigned char code; } X68Key;\nstatic const X68Key x68Keys[] = {\n#include \"../../../../px68k-libretro/libretro/keytbl.inc\"\n};\n\n@interface X68KeyPanel : UIView\n- (void)releaseKeys;\n@end\n@implementation X68KeyPanel\n- (instancetype)initWithFrame:(CGRect)frame\n{\n    if (!(self = [super initWithFrame:frame])) return nil;\n    self.multipleTouchEnabled = YES;\n    NSDictionary *labels = @{@0x35:@\"SPACE\", @0x34:@\"_\", @0x3b:@\"←\", @0x3c:@\"↑\",\n        @0x3d:@\"→\", @0x3e:@\"↓\", @0x1d:@\"↵\", @0x4e:@\"Enter\", @0x0f:@\"⌫\"};\n    for (NSInteger i = 0; x68Keys[i].x >= 0; i++) {\n        X68Key k = x68Keys[i];\n        if (!k.code) continue;\n        UIButton *key = [UIButton buttonWithType:UIButtonTypeCustom];\n        key.tag = i;\n        NSString *label = labels[@(k.code)] ?: [NSString stringWithUTF8String:k.label];\n        [key setTitle:label forState:UIControlStateNormal];\n        key.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];\n        key.titleLabel.adjustsFontSizeToFitWidth = YES;\n        key.titleLabel.minimumScaleFactor = 0.6;\n        key.layer.cornerRadius = 4;\n        key.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];\n        [key addTarget:self action:@selector(keyDown:) forControlEvents:UIControlEventTouchDown];\n        [key addTarget:self action:@selector(keyUp:) forControlEvents:\n            UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];\n        [self addSubview:key];\n    }\n    return self;\n}\n- (void)sendKey:(UIButton *)key down:(BOOL)down\n{\n    if (key.selected == down) return;\n    key.selected = down;\n    key.backgroundColor = down ? UIColor.systemBlueColor : [UIColor colorWithWhite:0.22 alpha:1];\n    void *core = x68000LoadedCore();\n    if (!core) return;\n    void (*event)(unsigned char, bool) = (void (*)(unsigned char, bool))dlsym(core, \"retro_px68k_key_event\");\n    if (event) event(x68Keys[key.tag].code, down);\n    dlclose(core);\n}\n- (void)keyDown:(UIButton *)key { [self sendKey:key down:YES]; }\n- (void)keyUp:(UIButton *)key { [self sendKey:key down:NO]; }\n- (void)releaseKeys\n{\n    for (UIButton *key in self.subviews) [self keyUp:key];\n}\n- (void)layoutSubviews\n{\n    [super layoutSubviews];\n    CGFloat width = self.bounds.size.width;\n    CGFloat bankHeight = (self.bounds.size.height - 8) / 2;\n    for (UIButton *key in self.subviews) {\n        X68Key k = x68Keys[key.tag];\n        BOOL lower = k.x >= 520;\n        CGFloat scaleX = width / (lower ? 246.0 : 510.0);\n        CGFloat scaleY = bankHeight / 216.0;\n        CGFloat x = (k.x - (lower ? 520 : 2)) * scaleX;\n        CGFloat y = (lower ? bankHeight + 8 : 0) + (k.y - 2) * scaleY;\n        key.frame = CGRectMake(x, y, k.w * scaleX, k.h * scaleY);\n    }\n}\n@end\n\n/* UIKit supplies its normal phone-sized keys. Text goes straight to the guest. */\n@interface X68000TextInput : UIView <UIKeyInput>\n@end\n\n@implementation X68000TextInput\n- (BOOL)canBecomeFirstResponder { return YES; }\n- (BOOL)hasText { return YES; } /* The guest owns the cursor and its contents. */\n- (UIKeyboardType)keyboardType { return UIKeyboardTypeASCIICapable; }\n- (UITextAutocapitalizationType)autocapitalizationType { return UITextAutocapitalizationTypeNone; }\n- (UITextAutocorrectionType)autocorrectionType { return UITextAutocorrectionTypeNo; }\n- (UITextSmartQuotesType)smartQuotesType { return UITextSmartQuotesTypeNo; }\n- (UITextSmartDashesType)smartDashesType { return UITextSmartDashesTypeNo; }\n- (void)insertText:(NSString *)text\n{\n    void *core = x68000LoadedCore();\n    if (!core) return;\n    void (*typeAscii)(unsigned char) =\n        (void (*)(unsigned char))dlsym(core, \"retro_px68k_type_ascii\");\n    if (typeAscii)\n        for (NSUInteger i = 0; i < text.length; i++)\n        {\n            unichar c = [text characterAtIndex:i];\n            if (c > 0 && c < 128) typeAscii(c == 10 ? 13 : c);\n        }\n    dlclose(core);\n}\n- (void)deleteBackward { [self insertText:@\"\\b\"]; }\n@end\n#endif\n\n"
+      ],
+      [
+        138,
+        138,
+        "@property(nonatomic, assign) X68000TextInput *x68000Input;\n@property(nonatomic, assign) X68KeyPanel *x68000Panel;\n@property(nonatomic, assign) X68Devices *x68000Devices;\n@property(nonatomic, assign) UISegmentedControl *x68000Mode;\n"
+      ],
+      [
+        790,
+        790,
+        "- (CGRect)x68000DisplayFrame\n{\n    CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);\n    CGFloat height = floor(MIN(safe.size.width * 0.75, safe.size.height * 0.40));\n    return CGRectMake(safe.origin.x, safe.origin.y, safe.size.width, height);\n}\n\n- (void)changeX68000Keyboard:(UISegmentedControl *)mode\n{\n    [self.x68000Panel releaseKeys];\n    self.x68000Panel.hidden = mode.selectedSegmentIndex != 1;\n    self.x68000Devices.hidden = mode.selectedSegmentIndex != 0;\n    if (mode.selectedSegmentIndex == 2)\n        [self.x68000Input becomeFirstResponder];\n    else\n        [self.x68000Input resignFirstResponder];\n}\n\n"
+      ],
+      [
+        936,
+        936,
+        "   CGRect screen = [self x68000DisplayFrame];\n   CGFloat y = CGRectGetMaxY(screen) + 4;\n   self.x68000Mode.frame = CGRectMake(CGRectGetMinX(screen) + 6, y, screen.size.width - 12, 36);\n   y = CGRectGetMaxY(self.x68000Mode.frame) + 6;\n   CGFloat bottom = self.view.bounds.size.height - self.view.safeAreaInsets.bottom;\n   self.x68000Panel.frame = CGRectMake(CGRectGetMinX(screen) + 3, y, screen.size.width - 6, MAX(0, bottom - y));\n   self.x68000Devices.frame = self.x68000Panel.frame;\n"
+      ],
+      [
+        956,
+        963,
+        "  return UIInterfaceOrientationMaskPortrait;\n"
+      ],
+      [
+        994,
+        994,
+        "    X68000TextInput *textInput = [[X68000TextInput alloc] initWithFrame:CGRectZero];\n    [self.view addSubview:textInput];\n    self.x68000Input = textInput;\n    RARCH_AUTORELEASE(textInput);\n    UISegmentedControl *mode = [[UISegmentedControl alloc] initWithItems:\n        @[@\"デバイス\", @\"X68000\", @\"iOS標準\"]];\n    mode.accessibilityLabel = @\"キーボード\";\n    mode.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;\n    mode.selectedSegmentIndex = 1;\n    [mode addTarget:self action:@selector(changeX68000Keyboard:) forControlEvents:UIControlEventValueChanged];\n    [self.view addSubview:mode];\n    self.x68000Mode = mode;\n    RARCH_AUTORELEASE(mode);\n    X68KeyPanel *panel = [[X68KeyPanel alloc] initWithFrame:CGRectZero];\n    self.x68000Panel = panel;\n    [self.view addSubview:panel];\n    RARCH_AUTORELEASE(panel);\n    X68Devices *devices = [[X68Devices alloc] initWithFrame:CGRectZero];\n    devices.hidden = YES;\n    [self.view addSubview:devices];\n    self.x68000Devices = devices;\n    RARCH_AUTORELEASE(devices);\n"
+      ]
+    ]
+  },
+  "ui/drivers/ui_cocoatouch.m": {
+    "before": "e2d63972942a2e8dffcc596e2c75972ad6f00af0f6591cb774128147cad6e273",
+    "after": "f7038c73d67eb469c16524174b3ec8b023f7a979a8a6e842ffc806187198de0f",
+    "edits": [
+      [
+        273,
+        273,
+        "      if (!renderView || ![touch.view isDescendantOfView:renderView])\n         continue;\n"
+      ],
+      [
+        777,
+        778,
+        "   [rootView insertSubview:_renderView atIndex:0];\n"
+      ],
+      [
+        831,
+        838,
+        ""
+      ],
+      [
+        840,
+        858,
+        "   if (_renderView)\n      _renderView.frame = [[CocoaView get] x68000DisplayFrame];\n"
+      ]
+    ]
+  }
+}
