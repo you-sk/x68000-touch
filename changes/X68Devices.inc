@@ -4,6 +4,7 @@
 
 @implementation X68Devices {
     UIButton *_drives[2];
+    UIButton *_reset;
     UISegmentedControl *_controllerMode;
     UIView *_trackpad;
     UIButton *_mouseButtons[2];
@@ -27,6 +28,11 @@
         [self addSubview:drive];
         _drives[i] = drive;
     }
+    _reset = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_reset setTitle:@"本体リセット" forState:UIControlStateNormal];
+    _reset.accessibilityHint = @"現在のディスクをセットしたままX68000を再起動";
+    [_reset addTarget:self action:@selector(resetMachine:) forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:_reset];
     _controllerMode = [[UISegmentedControl alloc] initWithItems:@[@"ジョイスティック 1", @"マウス"]];
     _controllerMode.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     _controllerMode.selectedSegmentIndex = 0;
@@ -161,11 +167,20 @@
     [self sendPad];
 }
 
+- (void)resetMachine:(UIButton *)sender
+{
+    [self updateDriveLabels];
+    if (!sender.enabled) return;
+    [self resetPad];
+    command_event(CMD_EVENT_RESET, NULL);
+}
+
 - (void)updateDriveLabels
 {
     void *core = x68000LoadedCore();
     int (*status)(unsigned, char *, size_t) = core ?
         (int (*)(unsigned, char *, size_t))dlsym(core, "retro_px68k_drive_status") : NULL;
+    _reset.enabled = status != NULL;
     for (unsigned i = 0; i < 2; i++) {
         char path[1024] = {0};
         int result = status ? status(i, path, sizeof(path)) : 0;
@@ -174,6 +189,7 @@
             name, result < 0 ? @"セット失敗" : result == 1 ? @"読込中" : @"選択…"];
         [_drives[i] setTitle:label forState:UIControlStateNormal];
         _drives[i].enabled = status && result != 1;
+        if (result == 1) _reset.enabled = NO;
     }
     if (core) dlclose(core);
 }
@@ -254,7 +270,8 @@
     [super layoutSubviews];
     CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
     for (unsigned i = 0; i < 2; i++)
-        _drives[i].frame = CGRectMake(10, 4 + 50*i, width - 20, 48);
+        _drives[i].frame = CGRectMake(10, 4 + 50*i, width - 132, 48);
+    _reset.frame = CGRectMake(width - 118, 4, 112, 48);
     CGFloat size = MIN(58, floor((width - 36) / 5.5)), step = size + 3;
     CGFloat x = 6, y = height - 3*step;
     _controllerMode.frame = CGRectMake(x, MAX(106, y - 58), width - 12, 38);

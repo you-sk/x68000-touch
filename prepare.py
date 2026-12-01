@@ -44,7 +44,9 @@ def prepare():
             pending[path] = result
     device = ROOT / "work/RetroArch/ui/drivers/cocoa/X68Devices.inc"
     source = (ROOT / "changes/X68Devices.inc").read_bytes()
-    if device.exists() and device.read_bytes() != source:
+    # Accept the unmodified panel shipped in the first release on upgrades.
+    previous_panel = "188d1e487597157ace8b0380771f6201afbbdbdd318977a5945d06f649eb4850"
+    if device.exists() and digest(device.read_bytes()) not in {digest(source), previous_panel}:
         raise SystemExit(f"ローカル変更を検出しました: {device}")
     pending[device] = source
     for path, data in pending.items():
