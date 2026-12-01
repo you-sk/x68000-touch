@@ -74,12 +74,17 @@
   },
   "ui/drivers/ui_cocoatouch.m": {
     "before": "e2d63972942a2e8dffcc596e2c75972ad6f00af0f6591cb774128147cad6e273",
-    "after": "f7038c73d67eb469c16524174b3ec8b023f7a979a8a6e842ffc806187198de0f",
+    "after": "4d6a90c0a47fdb23c3efbed381bb9c384ad42f6d78e10b76fafbb6e93594a89b",
     "edits": [
       [
         273,
         273,
         "      if (!renderView || ![touch.view isDescendantOfView:renderView])\n         continue;\n"
+      ],
+      [
+        655,
+        655,
+        "#if TARGET_OS_IOS\n   if (connectionOptions.URLContexts.count == 0 && !connectionOptions.shortcutItem &&\n       connectionOptions.userActivities.count == 0)\n   {\n      NSFileManager *files = NSFileManager.defaultManager;\n      NSURL *documents = [files URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;\n      NSURL *disk = [documents URLByAppendingPathComponent:@\"RetroArch/roms/human302.xdf\"];\n      NSURL *core = [NSBundle.mainBundle.privateFrameworksURL\n          URLByAppendingPathComponent:@\"px68k.libretro.framework/px68k.libretro\"];\n      if ([files isReadableFileAtPath:disk.path] && [files isReadableFileAtPath:core.path])\n      {\n         content_ctx_info_t info = {0};\n         task_push_load_content_with_new_core_from_companion_ui(core.fileSystemRepresentation,\n             disk.fileSystemRepresentation, NULL, NULL, NULL, &info, NULL, NULL);\n      }\n   }\n#endif\n\n"
       ],
       [
         777,
@@ -96,6 +101,9 @@
         858,
         "   if (_renderView)\n      _renderView.frame = [[CocoaView get] x68000DisplayFrame];\n"
       ]
+    ],
+    "previous": [
+      "f7038c73d67eb469c16524174b3ec8b023f7a979a8a6e842ffc806187198de0f"
     ]
   }
 }

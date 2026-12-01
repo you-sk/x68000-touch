@@ -33,6 +33,8 @@ def prepare():
             data = path.read_bytes()
             if digest(data) == change["after"]:
                 continue
+            if digest(data) in change.get("previous", []):
+                data = subprocess.check_output(["git", "-C", str(repo), "show", f"{revision}:{filename}"])
             if digest(data) != change["before"]:
                 raise SystemExit(f"ローカル変更を検出しました: {path}")
             lines = data.splitlines(keepends=True)

@@ -11,7 +11,7 @@ macOS、iPhoneOS SDKを含むXcode、Metal Toolchain、Git、Python 3、開発�
 1. このディレクトリで `python3 prepare.py` を実行します。上流2件の指定コミットを `work/` に取得し、ハッシュを照合して差分を適用します。
 2. `xcrun devicectl list devices` で実機を確認し、環境変数 `DEVICE_ID`、`DEVELOPMENT_TEAM`、`BUNDLE_ID` に自分の実機ID、チームID、一意のアプリ識別子を設定します。
 3. iPhoneのロックを解除して `./deploy.sh` を実行します。
-4. 起動用メディアは各自で利用権を確認して用意します。アプリのDocuments内の `RetroArch/system/keropi/` に `iplrom.dat` と `cgrom.dat` を配置し、`RetroArch/roms/` に置いた起動ディスクを「コンテンツをロード」からPX68kで開きます。
+4. 起動用メディアは各自で利用権を確認して用意します。アプリのDocuments内の `RetroArch/system/keropi/` に `iplrom.dat` と `cgrom.dat` を配置し、`RetroArch/roms/` に `human302.xdf` を置くと、次回からアイコンでPX68kとHuman68kが起動します。別の起動ディスクは「コンテンツをロード」からPX68kで開きます。
 
 ## ソースと利用条件
 
